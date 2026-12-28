@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Editor de tarjetas · Liga CASTELIA</title>
+<style>
+:root{--bg:#080b18;--panel:#121b30;--line:#35435e;--cyan:#39c7ff;--violet:#b23cff;--text:#eaf2ff;--muted:#9eb0ce}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,Segoe UI,sans-serif}
+header{padding:18px 24px;border-bottom:1px solid #28334c;background:#101629}header h1{font-size:20px;margin:0 0 4px}header p{margin:0;color:var(--muted);font-size:12px}
+main{max-width:1440px;margin:18px auto;padding:0 16px;display:grid;grid-template-columns:290px minmax(0,1fr);gap:16px}
+aside{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;height:max-content}
+h2{font-size:14px;color:#7bd8ff;margin:2px 0 12px}label{display:block;color:#b9c9e2;font-size:12px;margin:11px 0 5px}
+input,select,button{font:inherit}input[type=text],select{width:100%;background:#090f20;color:white;border:1px solid #465879;border-radius:7px;padding:9px}
+input[type=file]{width:100%;font-size:11px;color:#b9c9e2}input[type=range]{width:100%;accent-color:#a84cff}
+button{border:1px solid #60749a;background:#263b60;color:white;border-radius:7px;padding:9px 12px;cursor:pointer}button.primary{width:100%;background:linear-gradient(100deg,#8736dc,#138fc5);border:0;font-weight:700;margin-top:14px}
+.actions{display:flex;gap:7px;margin-top:12px}.actions button{flex:1;font-size:12px}.project-actions{display:grid;grid-template-columns:1fr;gap:7px;margin-top:9px}.project-actions button{width:100%;font-size:12px;background:#172943;border-color:#4d719b}.hint{font-size:11px;line-height:1.5;color:#aab9d1;margin-top:12px}#projectStatus{color:#7bd8ff;min-height:28px}
+.stage{min-width:0}.frame{background:#0d1222;border:1px solid #b23cff;border-radius:14px;padding:12px;box-shadow:0 0 12px #b23cff44,0 8px 30px #0008}
+canvas{display:block;width:100%;height:auto;border-radius:10px;background:#090e1d}.caption{color:#9baac2;font-size:12px;margin:10px 0}
+@media(max-width:850px){main{grid-template-columns:1fr}aside{order:2}.stage{order:1}}
+</style></head>
+<body>
+<header><h1>✦ Editor de tarjetas · Liga CASTELIA</h1><p>Personaliza tu tarjeta de entrenador, insignias y Pokémon. Sube tus imágenes y ajústalas a mano.</p></header>
+<main>
+<aside>
+<h2>Datos del entrenador</h2>
+<label>Nombre</label><input id="trainer" type="text" value="ENTRENADOR">
+<label>ID de entrenador</label><input id="trainerId" type="text" value="000000000000">
+<label>Nombre de la liga</label><input id="league" type="text" value="LIGA CASTELIA">
+<label>Color de acento</label><select id="accent"><option value="#b23cff">Violeta / azul</option><option value="#20bde8">Azul / cian</option><option value="#f04c9b">Rosa / violeta</option><option value="#43d68b">Verde / azul</option><option value="#f0a52e">Dorado / naranja</option></select>
+<h2 style="margin-top:20px">Imágenes personalizadas</h2>
+<label>Selecciona el recuadro</label><select id="slot"></select>
+<label>Subir imagen (PNG, JPG o WebP)</label><input id="upload" type="file" accept="image/png,image/jpeg,image/webp">
+<p class="hint">Selecciona una casilla de la tarjeta o usa la lista. La imagen se ajusta dentro del espacio seleccionado. Puedes arrastrarla directamente sobre la tarjeta.</p>
+<label>Zoom <span id="zoomVal">100%</span></label><input id="zoom" type="range" min="50" max="220" value="100">
+<label>Posición horizontal <span id="xVal">0</span></label><input id="posX" type="range" min="-100" max="100" value="0">
+<label>Posición vertical <span id="yVal">0</span></label><input id="posY" type="range" min="-100" max="100" value="0">
+<div class="actions"><button type="button" id="reset">Restablecer</button><button id="remove">Quitar imagen</button></div>
+<button class="primary" id="download">⬇ Descargar tarjeta PNG</button>
+<div class="project-actions">
+  <button type="button" id="saveProject">Guardar proyecto editable</button>
+  <button type="button" id="openProject">Abrir proyecto guardado</button>
+  <input id="projectFile" type="file" accept=".json,application/json" style="display:none">
+</div>
+<p class="hint" id="projectStatus" role="status">El proyecto se guardará automáticamente en este navegador.</p>
+<p class="hint" id="status">11 medallas de gimnasio, 5 especiales, avatar, 2 Pokémon de combate, 2 objetos equipados y 2 cintas.</p>
+</aside>
+<section class="stage"><div class="frame"><canvas id="card" width="1500" height="900"></canvas></div><p class="caption">Vista previa interactiva · Selecciona una casilla y usa los controles de ajuste. También puedes arrastrar la imagen dentro de su espacio.</p></section>
+</main>
+<script>
+const types=['NORMAL','PLANTA','AGUA','VOLADOR','HIELO','PSÍQUICO','LUCHA','TIERRA','SINIESTRO','BICHO','FANTASMA'];
+const slots=[{id:'avatar',name:'Avatar del entrenador',x:85,y:68,w:220,h:220,shape:'circle'},
+...types.map((t,i)=>({id:'gym'+i,name:`Medalla ${i+1} · ${t}`,x:i<6?385+i*175:472+(i-6)*175,y:i<6?145:340,w:140,h:140,shape:'circle'})),
+...Array.from({length:5},(_,i)=>({id:'special'+i,name:`Medalla especial ${i+1}`,x:390+i*210,y:665,w:150,h:150,shape:'circle'})),
+{id:'pokemon1',name:'Pokémon de combate 1',x:82,y:475,w:100,h:100,shape:'circle'},
+{id:'pokemon2',name:'Pokémon de combate 2',x:208,y:475,w:100,h:100,shape:'circle'},
+{id:'item1',name:'Objeto equipado 1',x:100,y:638,w:65,h:65,shape:'circle'},
+{id:'item2',name:'Objeto equipado 2',x:225,y:638,w:65,h:65,shape:'circle'},
+{id:'ribbon1',name:'Cinta 1',x:100,y:765,w:70,h:70,shape:'circle'},
+{id:'ribbon2',name:'Cinta 2',x:220,y:765,w:70,h:70,shape:'circle'}];
+const data={};let selected='avatar',drag=null;
+const canvas=document.getElementById('card');let ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id),accent=()=> $('accent').value;
+const sel=$('slot');slots.forEach(s=>{let o=document.createElement('option');o.value=s.id;o.textContent=s.name;sel.append(o)});
+function current(){return data[selected]}
+
+// Guardado automático local (mismo navegador y mismo enlace) y archivo de proyecto portable.
+const PROJECT_DB='LigaCasteliaEditorDB';
+const PROJECT_STORE='projects';
+let projectDBPromise=null,autosaveTimer=null,isRestoringProject=false;
+
+function projectMessage(message,isError=false){
+ const el=$('projectStatus');
+ if(el){el.textContent=message;el.style.color=isError?'#ff9b9b':'#7bd8ff'}
+}
+function openProjectDB(){
+ if(!('indexedDB' in window)) return Promise.reject(new Error('Este navegador no permite el guardado automático.'));
+ if(!projectDBPromise){
+   projectDBPromise=new Promise((resolve,reject)=>{
+     const request=indexedDB.open(PROJECT_DB,1);
+     request.onupgradeneeded=()=>{
+       const db=request.result;
+       if(!db.objectStoreNames.contains(PROJECT_STORE)) db.createObjectStore(PROJECT_STORE);
+     };
+     request.onsuccess=()=>resolve(request.result);
+     request.onerror=()=>reject(request.error||new Error('No se pudo abrir el almacenamiento local.'));
+   });
+ }
+ return projectDBPromise;
+}
+async function writeAutosave(project){
+ const db=await openProjectDB();
+ return new Promise((resolve,reject)=>{
+   const tx=db.transaction(PROJECT_STORE,'readwrite');
+   tx.objectStore(PROJECT_STORE).put(project,'autosave');
+   tx.oncomplete=()=>resolve();
+   tx.onerror=()=>reject(tx.error||new Error('No se pudo guardar automáticamente.'));
+   tx.onabort=()=>reject(tx.error||new Error('El guardado automático fue cancelado.'));
+ });
+}
+async function readAutosave(){
+ const db=await openProjectDB();
+ return new Promise((resolve,reject)=>{
+   const tx=db.transaction(PROJECT_STORE,'readonly');
+   const request=tx.objectStore(PROJECT_STORE).get('autosave');
+   request.onsuccess=()=>resolve(request.result||null);
+   request.onerror=()=>reject(request.error||new Error('No se pudo leer el proyecto guardado.'));
+ });
+}
+function imageToProjectData(img){
+ if(!img) return null;
+ if(img instanceof HTMLCanvasElement) return img.toDataURL('image/png');
+ const width=img.naturalWidth||img.width,height=img.naturalHeight||img.height;
+ if(!width||!height) return null;
+ const temp=document.createElement('canvas');
+ temp.width=width;temp.height=height;
+ temp.getContext('2d').drawImage(img,0,0,width,height);
+ return temp.toDataURL('image/png');
+}
+async function makeProjectFile(){
+ const images={};
+ for(const [id,entry] of Object.entries(data)){
+   images[id]={
+     zoom:Number(entry.zoom??100),x:Number(entry.x??0),y:Number(entry.y??0),
+     image:imageToProjectData(entry.img)
+   };
+ }
+ return {
+   format:'liga-castelia-editable-project',
+   version:1,
+   savedAt:new Date().toISOString(),
+   trainer:$('trainer').value,
+   trainerId:$('trainerId').value,
+   league:$('league').value,
+   accent:$('accent').value,
+   selected,
+   images
+ };
+}
+function loadImageFromProject(dataUrl){
+ return new Promise((resolve,reject)=>{
+   const img=new Image();
+   img.onload=()=>resolve(img);
+   img.onerror=()=>reject(new Error('Una de las imágenes del proyecto no se pudo cargar.'));
+   img.src=dataUrl;
+ });
+}
+async function applyProject(project){
+ if(!project||project.format!=='liga-castelia-editable-project'||project.version!==1){
+   throw new Error('El archivo no parece ser un proyecto compatible de Liga CASTELIA.');
+ }
+ isRestoringProject=true;
+ try{
+   $('trainer').value=String(project.trainer??'ENTRENADOR');
+   $('trainerId').value=String(project.trainerId??'000000000000');
+   $('league').value=String(project.league??'LIGA CASTELIA');
+   if([...$('accent').options].some(o=>o.value===project.accent)) $('accent').value=project.accent;
+   for(const key of Object.keys(data)) delete data[key];
+   const validIds=new Set(slots.map(s=>s.id));
+   for(const [id,entry] of Object.entries(project.images||{})){
+     if(!validIds.has(id)||!entry||typeof entry!=='object') continue;
+     const restored={zoom:Number(entry.zoom??100),x:Number(entry.x??0),y:Number(entry.y??0)};
+     if(typeof entry.image==='string'&&entry.image.startsWith('data:image/')){
+       restored.img=await loadImageFromProject(entry.image);
+     }
+     data[id]=restored;
+   }
+   selected=validIds.has(project.selected)?project.selected:'avatar';
+   sel.value=selected;
+ }finally{
+   isRestoringProject=false;
+ }
+ controls();draw();scheduleAutosave();
+}
+function scheduleAutosave(){
+ if(isRestoringProject) return;
+ clearTimeout(autosaveTimer);
+ autosaveTimer=setTimeout(async()=>{
+   try{
+     const project=await makeProjectFile();
+     await writeAutosave(project);
+     projectMessage('Guardado automáticamente en este navegador.');
+   }catch(error){
+     projectMessage('No se pudo guardar automáticamente. Descarga una copia del proyecto editable.',true);
+   }
+ },850);
+}
+async function restoreAutosave(){
+ try{
+   const saved=await readAutosave();
+   if(saved){
+     await applyProject(saved);
+     projectMessage('Tu último proyecto se restauró automáticamente.');
+   }else{
+     projectMessage('Aún no hay un proyecto guardado. Los cambios se guardarán automáticamente.');
+   }
+ }catch(error){
+   projectMessage('El guardado automático no está disponible. Puedes guardar y abrir el archivo editable.',true);
+ }
+}
+async function downloadEditableProject(){
+ try{
+   const project=await makeProjectFile();
+   const blob=new Blob([JSON.stringify(project)],{type:'application/json'});
+   const url=URL.createObjectURL(blob);
+   const link=document.createElement('a');
+   link.href=url;link.download='proyecto-liga-castelia.json';
+   document.body.appendChild(link);link.click();link.remove();
+   setTimeout(()=>URL.revokeObjectURL(url),1500);
+   projectMessage('Proyecto editable descargado correctamente.');
+ }catch(error){
+   projectMessage('No se pudo crear el proyecto: '+error.message,true);
+ }
+}
+async function openEditableProject(file){
+ if(!file) return;
+ try{
+   const project=JSON.parse(await file.text());
+   await applyProject(project);
+   projectMessage('Proyecto abierto correctamente. Los cambios seguirán guardándose automáticamente.');
+ }catch(error){
+   projectMessage('No se pudo abrir el proyecto: '+error.message,true);
+ }
+}
+function controls(){let d=current()||{zoom:100,x:0,y:0};$('zoom').value=d.zoom;$('posX').value=d.x;$('posY').value=d.y;$('zoomVal').textContent=d.zoom+'%';$('xVal').textContent=d.x;$('yVal').textContent=d.y}
+function rounded(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r)}
+function drawSlot(s,label,small=false){
+ let a=accent(),d=data[s.id];
+ const isMedal=s.id.startsWith('gym')||s.id.startsWith('special');
+ const isFreeImageSlot=isMedal||s.id==='pokemon1'||s.id==='pokemon2'||s.id==='item1'||s.id==='item2';
+ const hasImage=!!d?.img;
+ ctx.save();
+
+ if(hasImage){
+   ctx.save();
+   // Cuando se carga una medalla, se oculta por completo el aro/placeholder:
+   // queda visible únicamente la insignia subida.
+   // Para los demás espacios se mantiene el recorte circular del avatar/objetos.
+   if(!isFreeImageSlot){
+     ctx.beginPath();
+     ctx.arc(s.x+s.w/2,s.y+s.h/2,Math.min(s.w,s.h)/2-17,0,Math.PI*2);
+     ctx.clip();
+   }
+   let im=d.img;
+   let baseScale=isFreeImageSlot
+     ? Math.min((s.w-12)/im.width,(s.h-12)/im.height)
+     : Math.max((s.w-34)/im.width,(s.h-34)/im.height);
+   let scale=baseScale*d.zoom/100;
+   let w=im.width*scale,h=im.height*scale;
+   ctx.drawImage(im,s.x+s.w/2-w/2+d.x*(s.w/200),s.y+s.h/2-h/2+d.y*(s.h/200),w,h);
+   ctx.restore();
+ }else{
+   // Marco circular visible solo mientras la casilla está vacía.
+   ctx.save();ctx.shadowColor=a+'88';ctx.shadowBlur=13;
+   ctx.strokeStyle=a;ctx.lineWidth=5;
+   ctx.beginPath();ctx.arc(s.x+s.w/2,s.y+s.h/2,Math.min(s.w,s.h)/2-3,0,Math.PI*2);
+   ctx.stroke();ctx.restore();
+   ctx.fillStyle='#202c43';ctx.font=`${small?23:35}px Arial`;
+   ctx.textAlign='center';ctx.textBaseline='middle';
+   ctx.fillText('+',s.x+s.w/2,s.y+s.h/2);
+   if(label){ctx.fillStyle='#8da1c2';ctx.font='bold 13px Arial';ctx.fillText(label,s.x+s.w/2,s.y+s.h+19)}
+ }
+
+ // Marco dorado decorativo del avatar: se mantiene visible con o sin imagen.
+ if(s.id==='avatar'){
+   const cx=s.x+s.w/2,cy=s.y+s.h/2,r=Math.min(s.w,s.h)/2-4;
+   ctx.save();
+   const gold=ctx.createLinearGradient(s.x,s.y,s.x+s.w,s.y+s.h);
+   gold.addColorStop(0,'#fff2b0');gold.addColorStop(.22,'#c58a25');
+   gold.addColorStop(.48,'#fff0a2');gold.addColorStop(.72,'#a96916');
+   gold.addColorStop(1,'#ffe68a');
+   ctx.shadowColor='rgba(244,190,72,.65)';ctx.shadowBlur=14;
+   ctx.strokeStyle=gold;ctx.lineWidth=7;
+   ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);ctx.stroke();
+   ctx.shadowBlur=0;ctx.strokeStyle='#fff0b0';ctx.lineWidth=2;
+   ctx.beginPath();ctx.arc(cx,cy,r-7,0,Math.PI*2);ctx.stroke();
+   // Pequeños remaches dorados para un acabado de insignia.
+   for(let k=0;k<8;k++){
+     const ang=(Math.PI*2*k)/8,px=cx+Math.cos(ang)*(r-3.5),py=cy+Math.sin(ang)*(r-3.5);
+     const bead=ctx.createRadialGradient(px-1.5,py-1.5,1,px,py,4.5);
+     bead.addColorStop(0,'#fff8d0');bead.addColorStop(.45,'#e8b54b');bead.addColorStop(1,'#805016');
+     ctx.fillStyle=bead;ctx.beginPath();ctx.arc(px,py,4,0,Math.PI*2);ctx.fill();
+   }
+   ctx.restore();
+ }
+ // El aro de selección también desaparece al cargar una medalla, Pokémon u objeto.
+ if(s.id===selected && !(isFreeImageSlot&&hasImage)){
+   ctx.save();ctx.shadowColor=a+'aa';ctx.shadowBlur=12;
+   ctx.strokeStyle=a;ctx.lineWidth=5;
+   ctx.beginPath();ctx.arc(s.x+s.w/2,s.y+s.h/2,Math.min(s.w,s.h)/2+9,0,Math.PI*2);ctx.stroke();ctx.restore();
+ }
+ ctx.restore()
+}
+function draw(){
+ let a=accent();
+ const previewFrame=document.querySelector('.frame');
+ if(previewFrame){
+   previewFrame.style.borderColor=a;
+   previewFrame.style.boxShadow=`0 0 12px ${a}55,0 8px 30px #0008`;
+ }
+ ctx.clearRect(0,0,1500,900);let g=ctx.createLinearGradient(0,0,1500,900);g.addColorStop(0,'#11192b');g.addColorStop(1,'#080d19');ctx.fillStyle=g;ctx.fillRect(0,0,1500,900);
+ ctx.save();
+ ctx.shadowColor=a+'99';ctx.shadowBlur=15;
+ ctx.strokeStyle=a;ctx.lineWidth=8;rounded(18,18,1464,864,35);ctx.stroke();
+ ctx.shadowBlur=0;ctx.strokeStyle=a;ctx.lineWidth=4;rounded(35,35,1430,830,28);ctx.stroke();
+ ctx.restore();
+ // panel entrenador
+ ctx.fillStyle='#0c1425';ctx.strokeStyle=a;ctx.lineWidth=4;rounded(55,55,285,790,25);ctx.fill();ctx.stroke();
+ drawSlot(slots[0]);
+ ctx.fillStyle='#0d1b31';rounded(75,300,245,115,12);ctx.fill();ctx.strokeStyle=a;ctx.lineWidth=3;ctx.stroke();
+ ctx.textAlign='left';ctx.fillStyle='#50caff';ctx.font='bold 14px Arial';ctx.fillText('NOMBRE',92,323);ctx.fillStyle='#edf4ff';ctx.font='bold 24px Arial';ctx.fillText($('trainer').value.slice(0,18),92,353);
+ ctx.fillStyle='#50caff';ctx.font='bold 13px Arial';ctx.fillText('ID ENTRENADOR',92,382);ctx.fillStyle='#edf4ff';ctx.font='bold 17px Arial';ctx.fillText($('trainerId').value.slice(0,18),92,407);
+
+ ctx.fillStyle='#12243d';rounded(75,430,245,32,8);ctx.fill();ctx.fillStyle='#5bd1ff';ctx.textAlign='center';ctx.font='bold 15px Arial';ctx.fillText('POKÉMON DE COMBATE',197,451);
+ slots.slice(-6,-4).forEach(s=>drawSlot(s));
+ ctx.fillStyle='#8da1c2';ctx.font='bold 11px Arial';ctx.fillText('POKÉMON 1',132,590);ctx.fillText('POKÉMON 2',258,590);
+
+ ctx.fillStyle='#17243a';rounded(75,603,245,28,8);ctx.fill();ctx.fillStyle='#c6a0ff';ctx.font='bold 14px Arial';ctx.fillText('OBJETOS EQUIPADOS',197,622);
+ slots.slice(-4,-2).forEach(s=>drawSlot(s));
+ ctx.fillStyle='#8da1c2';ctx.font='bold 10px Arial';ctx.fillText('OBJETO 1',132,716);ctx.fillText('OBJETO 2',257,716);
+
+ ctx.fillStyle='#261638';rounded(75,730,245,26,8);ctx.fill();ctx.fillStyle='#d38aff';ctx.font='bold 13px Arial';ctx.fillText('CINTAS HONORÍFICAS',197,748);
+ slots.slice(-2).forEach(s=>drawSlot(s));
+ // medallas
+ ctx.fillStyle='#0b1220';ctx.strokeStyle=a;ctx.lineWidth=4;rounded(360,55,1085,500,25);ctx.fill();ctx.stroke();
+ ctx.fillStyle='#10233b';rounded(500,70,805,48,12);ctx.fill();ctx.strokeStyle='#43bff3';ctx.stroke();ctx.fillStyle='#55caff';ctx.textAlign='center';ctx.font='bold 24px Arial';ctx.fillText('✦  MEDALLAS DE GIMNASIO  ✦',902,101);
+ slots.slice(1,12).forEach((s,i)=>{drawSlot(s);ctx.fillStyle='#b9c9df';ctx.font='bold 13px Arial';ctx.textAlign='center';ctx.fillText(types[i],s.x+s.w/2,s.y+s.h+22)});
+ // especiales
+ ctx.fillStyle='#0b1220';ctx.strokeStyle=a;ctx.lineWidth=4;rounded(360,575,1085,270,25);ctx.fill();ctx.stroke();
+ ctx.fillStyle='#241333';rounded(540,590,725,42,10);ctx.fill();ctx.fillStyle='#c36aff';ctx.font='bold 22px Arial';ctx.textAlign='center';ctx.fillText('✦  MEDALLAS ESPECIALES  ✦',902,619);
+ slots.slice(12,17).forEach(s=>drawSlot(s));
+ // title bar
+ ctx.fillStyle='#111b30';ctx.strokeStyle=a;ctx.lineWidth=3;rounded(500,852,500,38,9);ctx.fill();ctx.stroke();ctx.fillStyle='#4bcaff';ctx.font='bold 27px Arial';ctx.textAlign='center';ctx.fillText($('league').value.toUpperCase().slice(0,28),750,880);
+}
+function select(id){selected=id;sel.value=id;controls();draw();scheduleAutosave()}
+sel.addEventListener('change',()=>select(sel.value));
+$('upload').addEventListener('change',e=>{
+ let f=e.target.files[0];if(!f)return;
+ let im=new Image();
+ im.onload=()=>{
+   let finalImage=im;
+   const isMedal=selected.startsWith('gym')||selected.startsWith('special');
+   // Recorta el espacio transparente exterior del PNG para que el dibujo real
+   // de la insignia, y no el lienzo vacío original, llene el espacio disponible.
+   if(isMedal){
+     const tmp=document.createElement('canvas');
+     tmp.width=im.naturalWidth;tmp.height=im.naturalHeight;
+     const tctx=tmp.getContext('2d',{willReadFrequently:true});
+     tctx.drawImage(im,0,0);
+     const pixels=tctx.getImageData(0,0,tmp.width,tmp.height).data;
+     let minX=tmp.width,minY=tmp.height,maxX=-1,maxY=-1;
+     for(let y=0;y<tmp.height;y++)for(let x=0;x<tmp.width;x++){
+       if(pixels[(y*tmp.width+x)*4+3]>12){
+         if(x<minX)minX=x;if(x>maxX)maxX=x;
+         if(y<minY)minY=y;if(y>maxY)maxY=y;
+       }
+     }
+     if(maxX>=minX&&maxY>=minY){
+       const pad=Math.max(2,Math.round(Math.max(maxX-minX+1,maxY-minY+1)*.025));
+       minX=Math.max(0,minX-pad);minY=Math.max(0,minY-pad);
+       maxX=Math.min(tmp.width-1,maxX+pad);maxY=Math.min(tmp.height-1,maxY+pad);
+       const crop=document.createElement('canvas');
+       crop.width=maxX-minX+1;crop.height=maxY-minY+1;
+       crop.getContext('2d').drawImage(tmp,minX,minY,crop.width,crop.height,0,0,crop.width,crop.height);
+       finalImage=crop;
+     }
+   }
+   data[selected]={...(data[selected]||{}),img:finalImage,zoom:100,x:0,y:0};
+   controls();draw();scheduleAutosave();
+ };
+ im.src=URL.createObjectURL(f);
+});
+[['zoom','zoom'],['posX','x'],['posY','y']].forEach(([el,k])=>$(el).addEventListener('input',()=>{data[selected]??={zoom:100,x:0,y:0};data[selected][k]=+$ (el).value;controls();draw();scheduleAutosave()}));
+function resetMedallero(){
+ // Vacía todos los espacios del medallero y los elementos personalizados.
+ for(const key of Object.keys(data)) delete data[key];
+
+ // Restaura los datos generales de la tarjeta.
+ $('trainer').value='ENTRENADOR';
+ $('trainerId').value='000000000000';
+ $('league').value='LIGA CASTELIA';
+ $('accent').value='#b23cff';
+
+ // Vuelve al primer espacio y limpia el selector de archivos.
+ selected='avatar';
+ sel.value='avatar';
+ $('upload').value='';
+ drag=null;
+
+ controls();
+ draw();
+ scheduleAutosave();
+ projectMessage('Medallero reiniciado: se quitaron todas las imágenes y se restauraron los datos iniciales.');
+}
+$('reset').addEventListener('click',event=>{
+ event.preventDefault();
+ resetMedallero();
+});
+$('remove').onclick=()=>{delete data[selected];$('upload').value='';controls();draw();scheduleAutosave()};
+['trainer','trainerId','league','accent'].forEach(id=>$(id).addEventListener('input',()=>{draw();scheduleAutosave()}));
+function hit(x,y){return [...slots].reverse().find(s=>Math.hypot(x-(s.x+s.w/2),y-(s.y+s.h/2))<Math.min(s.w,s.h)/2)}
+function pos(e){let r=canvas.getBoundingClientRect();return {x:(e.clientX-r.left)*canvas.width/r.width,y:(e.clientY-r.top)*canvas.height/r.height}}
+canvas.addEventListener('pointerdown',e=>{let p=pos(e),s=hit(p.x,p.y);if(s){select(s.id);drag={p,base:{x:current()?.x||0,y:current()?.y||0}};canvas.setPointerCapture(e.pointerId)}});
+canvas.addEventListener('pointermove',e=>{if(!drag)return;let p=pos(e);data[selected]??={zoom:100,x:0,y:0};data[selected].x=Math.max(-100,Math.min(100,drag.base.x+(p.x-drag.p.x)*.45));data[selected].y=Math.max(-100,Math.min(100,drag.base.y+(p.y-drag.p.y)*.45));controls();draw();scheduleAutosave()});
+canvas.addEventListener('pointerup',()=>drag=null);
+$('download').onclick=()=>{
+ const exportScale=3;
+ const exportCanvas=document.createElement('canvas');
+ exportCanvas.width=canvas.width*exportScale;
+ exportCanvas.height=canvas.height*exportScale;
+ const previewCtx=ctx;
+ ctx=exportCanvas.getContext('2d');
+ ctx.scale(exportScale,exportScale);
+ draw();
+ const pngUrl=exportCanvas.toDataURL('image/png');
+ ctx=previewCtx;
+ const a=document.createElement('a');
+ a.download='tarjeta-liga-castelia-alta-resolucion.png';
+ a.href=pngUrl;
+ a.click();
+};
+$('saveProject').addEventListener('click',downloadEditableProject);
+$('openProject').addEventListener('click',()=>$('projectFile').click());
+$('projectFile').addEventListener('change',async e=>{
+ await openEditableProject(e.target.files[0]);
+ e.target.value='';
+});
+(async()=>{await restoreAutosave();controls();draw()})();
+</script></body></html>
